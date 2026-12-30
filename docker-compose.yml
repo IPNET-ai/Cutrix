@@ -1,0 +1,16 @@
+# Local development database only. Never point this at production.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: cutrix
+      POSTGRES_PASSWORD: cutrix_local
+      POSTGRES_DB: cutrix
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cutrix"]
+      interval: 3s
+      retries: 20
+volumes:
+  pgdata:

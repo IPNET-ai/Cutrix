@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Admin {
+  id           Int       @id @default(1)
+  email        String    @unique
+  passwordHash String
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  sessions     Session[]
+}
+
+model Session {
+  tokenHash String   @id
+  adminId   Int
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+}
+
+model Settings {
+  id             Int     @id @default(1)
+  appName        String  @default("CUTRIX ERP")
+  companyName    String  @default("CUTRIX")
+  address        String  @default("")
+  city           String  @default("")
+  phone          String  @default("")
+  email          String  @default("")
+  taxId          String  @default("")
+  tradeRegister  String  @default("")
+  bankAccount    String  @default("")
+  currency       String  @default("MAD")
+  defaultVatRate Decimal @default(20) @db.Decimal(5, 2)
+  invoiceFooter  String  @default("")
+}
+
+model Counter {
+  key   String @id
+  value Int
+}
+
+model Product {
+  id            Int             @id @default(autoincrement())
+  sku           String          @unique
+  name          String
+  unit          String          @default("unité")
+  purchasePrice Decimal         @default(0) @db.Decimal(14, 2)
+  salePrice     Decimal         @default(0) @db.Decimal(14, 2)
+  vatRate       Decimal         @default(20) @db.Decimal(5, 2)
+  minStock      Decimal         @default(0) @db.Decimal(14, 3)
+  stockQty      Decimal         @default(0) @db.Decimal(14, 3)
+  avgCost       Decimal         @default(0) @db.Decimal(14, 4)
+  active        Boolean         @default(true)
+  movements     StockMovement[]
+  purchaseLines PurchaseLine[]
+  saleLines     SaleLine[]
+}
+
+model Customer {
+  id       Int       @id @default(autoincrement())
+  name     String
+  email    String    @default("")
+  phone    String    @default("")
+  address  String    @default("")
+  city     String    @default("")
+  taxId    String    @default("")
+  active   Boolean   @default(true)
+  sales    Sale[]
+  invoices Invoice[]
+}
+
+model Supplier {
+  id        Int        @id @default(autoincrement())
+  name      String
+  email     String     @default("")
+  phone     String     @default("")
+  address   String     @default("")
+  city      String     @default("")
+  taxId     String     @default("")
+  active    Boolean    @default(true)
+  purchases Purchase[]
+}
+
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+}
+
+model Purchase {
+  id         Int               @id @default(autoincrement())
+  number     String            @unique
+  supplierId Int
+  supplier   Supplier          @relation(fields: [supplierId], references: [id])
+  status     PurchaseStatus    @default(DRAFT)
+  date       DateTime          @db.Date
+  notes      String            @default("")
+  totalHT    Decimal           @db.Decimal(14, 2)
+  totalVAT   Decimal           @db.Decimal(14, 2)
+  totalTTC   Decimal           @db.Decimal(14, 2)
+  paidAmount Decimal           @default(0) @db.Decimal(14, 2)
+  receivedAt DateTime?
+  lines      PurchaseLine[]
+  payments   SupplierPayment[]
+}
+
+model PurchaseLine {
+  id         Int      @id @default(autoincrement())
+  purchaseId Int
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id])
+  quantity   Decimal  @db.Decimal(14, 3)
+  unitPrice  Decimal  @db.Decimal(14, 2)
+  vatRate    Decimal  @db.Decimal(5, 2)
+  totalHT    Decimal  @db.Decimal(14, 2)
+}
+
+enum SaleStatus {
+  DRAFT
+  DELIVERED
+  CANCELLED
+}
+
+model Sale {
+  id          Int        @id @default(autoincrement())
+  number      String     @unique
+  customerId  Int
+  customer    Customer   @relation(fields: [customerId], references: [id])
+  status      SaleStatus @default(DRAFT)
+  date        DateTime   @db.Date
+  notes       String     @default("")
+  totalHT     Decimal    @db.Decimal(14, 2)
+  totalVAT    Decimal    @db.Decimal(14, 2)
+  totalTTC    Decimal    @db.Decimal(14, 2)
+  deliveredAt DateTime?
+  lines       SaleLine[]
+  invoices    Invoice[]
+}
+
+model SaleLine {
+  id        Int     @id @default(autoincrement())
+  saleId    Int
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Decimal @db.Decimal(14, 3)
+  unitPrice Decimal @db.Decimal(14, 2)
+  vatRate   Decimal @db.Decimal(5, 2)
+  totalHT   Decimal @db.Decimal(14, 2)
+  // Average cost at delivery time, used to value returns.
+  unitCost  Decimal @default(0) @db.Decimal(14, 4)
+}
+
+enum InvoiceType {
+  INVOICE
+  CREDIT_NOTE
+}
+
+enum InvoiceStatus {
+  ISSUED
+  PAID
+  CANCELLED
+}
+
+model Invoice {
+  id         Int           @id @default(autoincrement())
+  number     String        @unique
+  type       InvoiceType   @default(INVOICE)
+  status     InvoiceStatus @default(ISSUED)
+  saleId     Int
+  sale       Sale          @relation(fields: [saleId], references: [id])
+  customerId Int
+  customer   Customer      @relation(fields: [customerId], references: [id])
+  date       DateTime      @db.Date
+  dueDate    DateTime      @db.Date
+  totalHT    Decimal       @db.Decimal(14, 2)
+  totalVAT   Decimal       @db.Decimal(14, 2)
+  totalTTC   Decimal       @db.Decimal(14, 2)
+  paidAmount Decimal       @default(0) @db.Decimal(14, 2)
+  // Frozen at issue time so later edits never rewrite an issued document.
+  seller     Json
+  buyer      Json
+  lines      Json
+  originalId Int?          @unique
+  original   Invoice?      @relation("credit", fields: [originalId], references: [id])
+  creditNote Invoice?      @relation("credit")
+  payments   Payment[]
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  CHEQUE
+  CARD
+}
+
+model Payment {
+  id        Int           @id @default(autoincrement())
+  invoiceId Int
+  invoice   Invoice       @relation(fields: [invoiceId], references: [id])
+  amount    Decimal       @db.Decimal(14, 2)
+  method    PaymentMethod
+  reference String        @default("")
+  date      DateTime      @default(now())
+}
+
+model SupplierPayment {
+  id         Int           @id @default(autoincrement())
+  purchaseId Int
+  purchase   Purchase      @relation(fields: [purchaseId], references: [id])
+  amount     Decimal       @db.Decimal(14, 2)
+  method     PaymentMethod
+  reference  String        @default("")
+  date       DateTime      @default(now())
+}
+
+enum MovementType {
+  PURCHASE
+  SALE
+  RETURN
+  ADJUSTMENT
+}
+
+model StockMovement {
+  id        Int          @id @default(autoincrement())
+  productId Int
+  product   Product      @relation(fields: [productId], references: [id])
+  type      MovementType
+  quantity  Decimal      @db.Decimal(14, 3)
+  unitCost  Decimal      @db.Decimal(14, 4)
+  balance   Decimal      @db.Decimal(14, 3)
+  reference String       @default("")
+  createdAt DateTime     @default(now())
+
+  @@index([productId, createdAt])
+}
